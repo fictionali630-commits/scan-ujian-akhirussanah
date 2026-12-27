@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scan Absensi</title>
+<style>body{margin:0 auto;max-width:480px;padding:16px;font-family:system-ui,sans-serif;background:#f4f8f5;color:#12261c}input,select,button{box-sizing:border-box;width:100%;padding:14px;margin:5px 0;font-size:16px;border:1px solid #cfe0d5;border-radius:12px}button{background:#14683f;color:#fff;font-weight:700}#st{position:sticky;top:0;z-index:5;padding:14px;border-radius:12px;background:#eaf5ee;font-weight:700}[hidden]{display:none}</style></head><body>
+<h2>Scan Absensi</h2><div id="st">Masuk dengan nama pengawas.</div>
+<div id="in"><input id="api" placeholder="URL web app (…/exec)"><input id="nama" placeholder="Nama pengawas"><button id="login">Masuk</button></div>
+<div id="app" hidden><input id="tgl" type="date"><select id="mapel"></select><select id="kelas"></select><button id="cam">Nyalakan kamera</button><div id="reader"></div><input id="no" placeholder="Nomor ujian jika QR rusak"><button id="manual">Catat hadir</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),say=(t,c)=>{$('st').textContent=t;$('st').style.background=c||'#eaf5ee'};
+let token='',busy=false,last='',scanner;
+const fromLink=new URLSearchParams(location.hash.slice(1)).get('api');
+$('api').value=fromLink||localStorage.getItem('api')||'';$('nama').value=localStorage.getItem('nama')||'';
+$('api').hidden=!!$('api').value;
+async function post(d){
+  const u=$('api').value.trim();
+  if(!u.startsWith('https://script.google.com/'))throw Error('URL web app tidak valid.');
+  return (await fetch(u,{method:'POST',body:JSON.stringify(d)})).json();
+}
+const opt=(el,first,list)=>{el.innerHTML='';[['',first],...list.map(x=>[x,x])].forEach(([v,t])=>el.add(new Option(t,v)))};
+$('login').onclick=async()=>{
+  say('Memeriksa...');
+  try{const r=await post({aksi:'login',nama:$('nama').value});if(!r.ok)return say(r.msg,'#fdecea');
+    token=r.token;localStorage.setItem('api',$('api').value);localStorage.setItem('nama',r.nama);
+    opt($('mapel'),'Pilih mata pelajaran',r.mapel);opt($('kelas'),'Semua kelas',r.kelas);
+    const n=new Date();$('tgl').value=new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+    $('in').hidden=true;$('app').hidden=false;say('Pilih mata pelajaran, lalu nyalakan kamera.');
+  }catch(e){$('api').hidden=false;say('Gagal terhubung: '+e.message,'#fdecea')}
+};
+async function catat(qr){
+  const key=[qr,$('tgl').value,$('mapel').value].join();
+  if(busy||key===last)return;
+  if(!$('mapel').value)return say('Pilih mata pelajaran dulu.','#fff4d6');
+  busy=true;say('Menyimpan...');
+  try{const r=await post({aksi:'scan',token,qr,tanggal:$('tgl').value,mapel:$('mapel').value,kelas:$('kelas').value});
+    say(r.msg,r.ok?(r.duplicate?'#fff4d6':'#bfe8cd'):'#fdecea');
+    if(r.ok){last=key;navigator.vibrate&&navigator.vibrate(150)}
+    if(r.auth===false){$('in').hidden=false;$('app').hidden=true}
+  }catch(e){say('Belum tersimpan. Periksa sinyal dan scan ulang.','#fdecea')}
+  busy=false;
+}
+$('cam').onclick=async()=>{
+  try{scanner=scanner||new Html5Qrcode('reader');if(scanner.isScanning)return;
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:230},catat);say('Kamera aktif. Arahkan ke QR santri.');
+  }catch(e){say('Kamera tidak dapat dibuka. Izinkan akses kamera.','#fdecea')}
+};
+$('manual').onclick=()=>$('no').value.trim()&&catat($('no').value.trim());
+</script></body></html>
